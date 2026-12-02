@@ -101,9 +101,9 @@ object PhoneUtils {
 
         val scored = ArrayList<Scored>()
         for (c in contacts) {
-            val nameLower = c.name.lowercase(Locale.ROOT)
-            val numDigits = digitsOnly(c.normalizedNumber)
-            val t9Name = if (isT9Query) toT9Digits(c.name) else ""
+            val nameLower = c.nameLower
+            val numDigits = c.numDigits
+            val t9Name = c.t9Name
 
             val baseScore = when {
                 nameLower.startsWith(qLower) -> 100
@@ -111,7 +111,7 @@ object PhoneUtils {
                 qDigits.isNotEmpty() && numDigits.contains(qDigits) ->
                     if (numDigits.startsWith(qDigits)) 90 else 65
                 isT9Query && t9Name.startsWith(qDigits) -> 85
-                isT9Query && c.name.split(' ', '-', '_').any { toT9Digits(it).startsWith(qDigits) } -> 75
+                isT9Query && c.t9Words.any { it.startsWith(qDigits) } -> 75
                 isT9Query && t9Name.contains(qDigits) -> 50
                 else -> 0
             }
@@ -123,7 +123,7 @@ object PhoneUtils {
 
         scored.sortWith(
             compareByDescending<Scored> { it.score }
-                .thenBy { it.entry.name.lowercase(Locale.ROOT) }
+                .thenBy { it.entry.nameLower }
         )
         return scored.take(limit).map { it.entry }
     }

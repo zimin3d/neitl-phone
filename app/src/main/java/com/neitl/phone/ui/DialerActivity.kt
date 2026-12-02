@@ -66,6 +66,11 @@ class DialerActivity : AppCompatActivity() {
     private var recentCalls: List<CallLogEntry> = emptyList()
     private var pendingCallNumber: String? = null
     private var callPermAskedOnce = false
+    private var dataDirty = true
+    private var lastDataLoadMillis = 0L
+    private var lastContactsPerm = false
+    private var lastCallLogPerm = false
+    private var hadActiveCall = false
 
     // Tab chrome
     private lateinit var rootLayout: LinearLayout
@@ -101,6 +106,7 @@ class DialerActivity : AppCompatActivity() {
     private val callStateListener: (CallUiState) -> Unit = { state ->
         if (!isFinishing && !isDestroyed) {
             if (state.hasCall) {
+                hadActiveCall = true
                 val label = CallStateFormatter.stateLabel(state.state)
                 val who = state.callerDisplayName.ifEmpty { PhoneUtils.formatNumber(state.number) }
                 activeCallBanner.text = if (who.isNotEmpty()) {
@@ -110,6 +116,10 @@ class DialerActivity : AppCompatActivity() {
                 }
                 activeCallBanner.visibility = View.VISIBLE
             } else {
+                if (hadActiveCall) {
+                    hadActiveCall = false
+                    dataDirty = true
+                }
                 activeCallBanner.visibility = View.GONE
             }
         }
@@ -118,6 +128,7 @@ class DialerActivity : AppCompatActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
+        prefs.adoptSyncedThemeIfNotOverridden(intent?.getStringExtra(EXTRA_THEME))
         contactsProvider = ContactsProvider(this)
         theme = ThemeManager.palette(prefs.getThemeId())
         ThemeManager.applySystemBars(this, theme)
@@ -172,17 +183,22 @@ class DialerActivity : AppCompatActivity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
+        if (prefs.adoptSyncedThemeIfNotOverridden(intent.getStringExtra(EXTRA_THEME))) {
+            recreate()
+            return
+        }
         handleDialIntent(intent)
     }
 
     override fun onResume() {
         super.onResume()
         updateDefaultDialerBanner()
-        reloadDataAsync()
+        reloadDataAsync(force = false)
     }
 
     override fun onDestroy() {
         CallManager.removeListener(callStateListener)
+        mainHandler.removeCallbacksAndMessages(null)
         bgExecutor.shutdownNow()
         super.onDestroy()
     }
@@ -205,7 +221,7 @@ class DialerActivity : AppCompatActivity() {
         super.onRequestPermissionsResult(requestCode, permissions, grantResults)
         val granted = grantResults.firstOrNull() == PackageManager.PERMISSION_GRANTED
         when (requestCode) {
-            REQ_CONTACTS, REQ_CALL_LOG -> reloadDataAsync()
+            REQ_CONTACTS, REQ_CALL_LOG -> reloadDataAsync(force = true)
             REQ_CALL_PHONE -> {
                 val number = pendingCallNumber
                 pendingCallNumber = null
@@ -340,13 +356,15 @@ class DialerActivity : AppCompatActivity() {
         }
         val btnTheme = TextView(this).apply {
             typeface = Typeface.MONOSPACE
-            textSize = if (shortH) 11f else 11.5f
-            text = "[ТЕМА]"
+            textSize = if (compactW) 15f else if (shortH) 11f else 11.5f
+            text = if (compactW) "◐" else "[ТЕМА]"
+            contentDescription = "Выбрать тему"
             gravity = Gravity.CENTER
+            minWidth = dp(44)
             minHeight = dp(44)
             setTextColor(theme.textPrimary)
             background = chipBg()
-            setPadding(dp(12), dp(6), dp(12), dp(6))
+            setPadding(dp(if (compactW) 10 else 12), dp(6), dp(if (compactW) 10 else 12), dp(6))
             ThemeManager.attachPressScale(this)
             setOnClickListener { showThemePicker() }
         }
@@ -599,6 +617,7 @@ class DialerActivity : AppCompatActivity() {
                     orientation = LinearLayout.VERTICAL
                     gravity = Gravity.CENTER
                     background = chipBg()
+                    setPadding(dp(8), dp(4), dp(8), dp(4))
                     layoutParams = LinearLayout.LayoutParams(0, keyHeight, 1f).apply {
                         if (cIdx < 2) marginEnd = rowGap
                     }
@@ -629,8 +648,13 @@ class DialerActivity : AppCompatActivity() {
                         else -> 20f
                     }
                     text = digit
+                    gravity = Gravity.CENTER
                     setTextColor(theme.textPrimary)
                     includeFontPadding = false
+                    layoutParams = LinearLayout.LayoutParams(
+                        LinearLayout.LayoutParams.MATCH_PARENT,
+                        LinearLayout.LayoutParams.WRAP_CONTENT
+                    )
                 }
                 cell.addView(mainTv)
                 if (sub.isNotEmpty() && !shortH) {
@@ -638,8 +662,13 @@ class DialerActivity : AppCompatActivity() {
                         typeface = Typeface.MONOSPACE
                         textSize = 9.5f
                         text = sub
+                        gravity = Gravity.CENTER
                         setTextColor(theme.textMuted)
                         includeFontPadding = false
+                        layoutParams = LinearLayout.LayoutParams(
+                            LinearLayout.LayoutParams.MATCH_PARENT,
+                            LinearLayout.LayoutParams.WRAP_CONTENT
+                        )
                     }
                     cell.addView(subTv)
                 }
@@ -934,7 +963,7 @@ class DialerActivity : AppCompatActivity() {
         }
     }
 
-    private fun reloadDataAsync() {
+    private fun reloadDataAsync(force: Boolean = false) {
         val hasContacts = contactsProvider.hasContactsPermission()
         val hasCalls = contactsProvider.hasCallLogPermission()
 
@@ -946,6 +975,17 @@ class DialerActivity : AppCompatActivity() {
         recentsPermBtn.visibility = if (hasCalls) View.GONE else View.VISIBLE
         recentsRecycler.visibility = if (hasCalls) View.VISIBLE else View.GONE
         if (!hasCalls) recentsEmptyView.visibility = View.GONE
+
+        val permsChanged = hasContacts != lastContactsPerm || hasCalls != lastCallLogPerm
+        lastContactsPerm = hasContacts
+        lastCallLogPerm = hasCalls
+
+        val now = System.currentTimeMillis()
+        if (!force && !dataDirty && !permsChanged && lastDataLoadMillis > 0L && (now - lastDataLoadMillis) < DATA_CACHE_TTL_MS) {
+            return
+        }
+        dataDirty = false
+        lastDataLoadMillis = now
 
         if (bgExecutor.isShutdown) return
         try {
@@ -1328,6 +1368,8 @@ class DialerActivity : AppCompatActivity() {
     }
 
     companion object {
+        const val EXTRA_THEME = "com.neitl.EXTRA_THEME"
+        private const val DATA_CACHE_TTL_MS = 30_000L
         private const val REQ_CONTACTS = 201
         private const val REQ_CALL_LOG = 202
         private const val REQ_CALL_PHONE = 203

@@ -1,12 +1,21 @@
 package com.neitl.phone.data
 
+import com.neitl.phone.util.PhoneUtils
+import java.util.Locale
+
 data class ContactEntry(
     val id: Long,
     val lookupKey: String,
     val name: String,
     val number: String,
     val normalizedNumber: String,
-    val starred: Boolean
+    val starred: Boolean,
+    val nameLower: String = name.lowercase(Locale.ROOT),
+    val numDigits: String = PhoneUtils.digitsOnly(normalizedNumber),
+    val t9Name: String = PhoneUtils.toT9Digits(name),
+    val t9Words: List<String> = name.split(' ', '-', '_')
+        .filter { it.isNotEmpty() }
+        .map { PhoneUtils.toT9Digits(it) }
 )
 
 enum class CallDirection {

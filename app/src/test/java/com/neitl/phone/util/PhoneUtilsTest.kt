@@ -48,6 +48,16 @@ class PhoneUtilsTest {
         val byLatT9 = PhoneUtils.filterContacts(contacts, "2539")
         assertEquals(listOf("Alex Work"), byLatT9.map { it.name })
 
+        // Precomputed contact search fields avoid per-keystroke allocations
+        val alex = contacts[2]
+        assertEquals("alex work", alex.nameLower)
+        assertEquals("79035550199", alex.numDigits)
+        assertEquals("25399675", alex.t9Name)
+        assertEquals(listOf("2539", "9675"), alex.t9Words)
+
+        // Word-prefix T9 match ("9675" -> "Work" in "Alex Work")
+        assertEquals(listOf("Alex Work"), PhoneUtils.filterContacts(contacts, "9675").map { it.name })
+
         assertEquals(2, PhoneUtils.filterContacts(contacts, " ", limit = 2).size)
         assertTrue(PhoneUtils.filterContacts(contacts, "zzzz").isEmpty())
     }
