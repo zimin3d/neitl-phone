@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">NEITL Phone</string>
+    <string name="copied_to_clipboard">Скопировано</string>
+    <string name="notif_channel_incoming">Входящие звонки</string>
+    <string name="notif_channel_ongoing">Активный звонок</string>
+</resources>

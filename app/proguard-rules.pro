@@ -1,0 +1,2 @@
+-keep class com.neitl.phone.telecom.NeitlInCallService { *; }
+-keep class com.neitl.phone.telecom.CallActionReceiver { *; }
