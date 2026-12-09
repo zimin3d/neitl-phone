@@ -31,8 +31,8 @@ android {
         applicationId = "com.neitl.phone"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 3
-        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.0.1"
+        versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 4
+        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1.0"
     }
 
     signingConfigs {
@@ -90,7 +90,6 @@ android {
 
 dependencies {
     implementation("androidx.core:core-ktx:1.13.1")
-    implementation("androidx.appcompat:appcompat:1.7.0")
     implementation("androidx.recyclerview:recyclerview:1.3.2")
 
     testImplementation("junit:junit:4.13.2")

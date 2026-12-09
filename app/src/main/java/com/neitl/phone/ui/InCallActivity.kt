@@ -13,7 +13,7 @@ import android.view.WindowManager
 import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
-import androidx.appcompat.app.AppCompatActivity
+import android.app.Activity
 import androidx.core.view.ViewCompat
 import androidx.core.view.WindowInsetsCompat
 import com.neitl.phone.data.AudioRoute
@@ -26,7 +26,7 @@ import com.neitl.phone.util.CallStateFormatter
 import com.neitl.phone.util.PhoneUtils
 import java.util.concurrent.Executors
 
-class InCallActivity : AppCompatActivity() {
+class InCallActivity : Activity() {
 
     private lateinit var prefs: Prefs
     private lateinit var contactsProvider: ContactsProvider

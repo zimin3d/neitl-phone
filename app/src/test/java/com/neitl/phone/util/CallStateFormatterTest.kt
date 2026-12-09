@@ -50,8 +50,8 @@ class CallStateFormatterTest {
     }
 
     @Test
-    fun resolvesAllFiveNeitlThemes() {
-        assertEquals(5, ThemeId.entries.size)
+    fun resolvesAllTenNeitlThemes() {
+        assertEquals(10, ThemeId.entries.size)
         assertEquals(ThemeId.OLED, ThemeId.fromId(null))
         assertEquals(ThemeId.OLED, ThemeId.fromId("unknown"))
         assertEquals(ThemeId.PAPER, ThemeId.fromId("paper"))

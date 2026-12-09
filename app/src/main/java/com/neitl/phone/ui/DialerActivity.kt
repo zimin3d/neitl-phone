@@ -30,7 +30,7 @@ import android.widget.LinearLayout
 import android.widget.ScrollView
 import android.widget.TextView
 import android.widget.Toast
-import androidx.appcompat.app.AppCompatActivity
+import android.app.Activity
 import androidx.core.app.ActivityCompat
 import androidx.core.content.ContextCompat
 import androidx.core.view.ViewCompat
@@ -49,7 +49,7 @@ import com.neitl.phone.util.CallStateFormatter
 import com.neitl.phone.util.PhoneUtils
 import java.util.concurrent.Executors
 
-class DialerActivity : AppCompatActivity() {
+class DialerActivity : Activity() {
 
     private enum class Tab { DIAL, CONTACTS, RECENTS }
 
