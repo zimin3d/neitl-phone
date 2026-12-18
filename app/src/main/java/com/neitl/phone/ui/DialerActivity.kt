@@ -74,6 +74,7 @@ class DialerActivity : Activity() {
 
     // Tab chrome
     private lateinit var rootLayout: LinearLayout
+    private lateinit var btnContactsOnly: TextView
     private lateinit var activeCallBanner: TextView
     private lateinit var defaultDialerBanner: TextView
     private lateinit var tabDialBtn: TextView
@@ -131,6 +132,7 @@ class DialerActivity : Activity() {
         super.onCreate(savedInstanceState)
         prefs = Prefs(this)
         prefs.adoptSyncedThemeIfNotOverridden(intent?.getStringExtra(EXTRA_THEME))
+        prefs.adoptSyncedTypography(intent)
         contactsProvider = ContactsProvider(this)
         theme = ThemeManager.palette(prefs.getThemeId())
         ThemeManager.applySystemBars(this, theme)
@@ -141,6 +143,7 @@ class DialerActivity : Activity() {
         }
 
         buildUi()
+        ThemeManager.applyTypography(rootLayout, prefs.getFontScale(), prefs.isBoldText())
         setContentView(rootLayout)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { _, insets ->
@@ -185,9 +188,16 @@ class DialerActivity : Activity() {
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
         setIntent(intent)
-        if (prefs.adoptSyncedThemeIfNotOverridden(intent.getStringExtra(EXTRA_THEME))) {
+        val themeChanged = prefs.adoptSyncedThemeIfNotOverridden(intent.getStringExtra(EXTRA_THEME))
+        val typoChanged = prefs.adoptSyncedTypography(intent)
+        if (themeChanged) {
             recreate()
             return
+        }
+        if (typoChanged) {
+            ThemeManager.applyTypography(rootLayout, prefs.getFontScale(), prefs.isBoldText())
+            contactsAdapter.notifyDataSetChanged()
+            recentsAdapter.notifyDataSetChanged()
         }
         handleDialIntent(intent)
     }
@@ -317,6 +327,54 @@ class DialerActivity : Activity() {
         }
     }
 
+    private fun updateContactsOnlyButton() {
+        val compactW = resources.configuration.screenWidthDp <= 340
+        val on = prefs.isContactsOnlyCallsEnabled()
+        btnContactsOnly.text = when {
+            compactW && on -> "[★]"
+            compactW -> "◌"
+            on -> "[★ КОНТ.]"
+            else -> "[ВСЕ]"
+        }
+        btnContactsOnly.setTextColor(if (on) theme.accent else theme.textMuted)
+    }
+
+    private fun toggleContactsOnlyCalls() {
+        val currentlyOn = prefs.isContactsOnlyCallsEnabled()
+        val msg = if (currentlyOn) {
+            "Отключить фильтр «Только контакты»?\n\nТелефон снова будет принимать входящие звонки со всех номеров."
+        } else {
+            "Включить режим «Звонки только от контактов»?\n\nВсе входящие с незнакомых и скрытых номеров будут автоматически сбрасываться. Экстренные номера (112) всегда разрешены."
+        }
+        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            .setTitle("Фильтр входящих звонков")
+            .setMessage(msg)
+            .setPositiveButton(if (currentlyOn) "Отключить" else "Включить") { _, _ ->
+                val next = !currentlyOn
+                if (next && !contactsProvider.hasContactsPermission()) {
+                    ActivityCompat.requestPermissions(
+                        this,
+                        arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS),
+                        REQ_CONTACTS
+                    )
+                }
+                prefs.setContactsOnlyCallsEnabled(next)
+                updateContactsOnlyButton()
+                val toastText = if (next) {
+                    if (isDefaultPhoneApp()) {
+                        "Фильтр включён: звонки только от контактов"
+                    } else {
+                        "Фильтр включён (сделайте NEITL Телефоном по умолчанию)"
+                    }
+                } else {
+                    "Фильтр отключён: принимаются все звонки"
+                }
+                Toast.makeText(this, toastText, Toast.LENGTH_LONG).show()
+            }
+            .setNegativeButton("Отмена", null)
+            .show()
+    }
+
     private fun showThemePicker() {
         val themes = ThemeId.entries
         val current = prefs.getThemeId()
@@ -366,6 +424,25 @@ class DialerActivity : Activity() {
             setTextColor(theme.textSecondary)
             layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
+        btnContactsOnly = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = if (compactW) 13f else 11f
+            contentDescription = "Фильтр входящих звонков"
+            gravity = Gravity.CENTER
+            minWidth = dp(44)
+            minHeight = dp(44)
+            background = chipBg()
+            setPadding(dp(if (compactW) 8 else 10), dp(6), dp(if (compactW) 8 else 10), dp(6))
+            layoutParams = LinearLayout.LayoutParams(
+                LinearLayout.LayoutParams.WRAP_CONTENT,
+                LinearLayout.LayoutParams.WRAP_CONTENT
+            ).apply {
+                marginEnd = dp(6)
+            }
+            ThemeManager.attachPressScale(this)
+            setOnClickListener { toggleContactsOnlyCalls() }
+        }
+        updateContactsOnlyButton()
         val btnTheme = TextView(this).apply {
             typeface = Typeface.MONOSPACE
             textSize = if (compactW) 15f else if (shortH) 11f else 11.5f
@@ -381,6 +458,7 @@ class DialerActivity : Activity() {
             setOnClickListener { showThemePicker() }
         }
         topBar.addView(headerTitle)
+        topBar.addView(btnContactsOnly)
         topBar.addView(btnTheme)
         rootLayout.addView(topBar)
 
@@ -1447,6 +1525,7 @@ class DialerActivity : Activity() {
             holder.name.text = item.name
             holder.number.text = PhoneUtils.formatNumber(item.normalizedNumber)
             holder.itemView.setOnClickListener { onClick(item) }
+            ThemeManager.applyTypography(holder.itemView, prefs.getFontScale(), prefs.isBoldText())
         }
 
         override fun getItemCount(): Int = items.size
@@ -1535,6 +1614,7 @@ class DialerActivity : Activity() {
             val subPrefix = if (item.cachedName.isNotEmpty() && formattedNum.isNotEmpty()) "$formattedNum · " else ""
             holder.meta.text = "$subPrefix$relTime · $durText"
             holder.itemView.setOnClickListener { onClick(item) }
+            ThemeManager.applyTypography(holder.itemView, prefs.getFontScale(), prefs.isBoldText())
         }
 
         override fun getItemCount(): Int = items.size

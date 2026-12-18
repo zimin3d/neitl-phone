@@ -82,6 +82,7 @@ class InCallActivity : Activity() {
         ThemeManager.applySystemBars(this, theme)
 
         buildUi()
+        ThemeManager.applyTypography(rootLayout, prefs.getFontScale(), prefs.isBoldText())
         setContentView(rootLayout)
 
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { _, insets ->

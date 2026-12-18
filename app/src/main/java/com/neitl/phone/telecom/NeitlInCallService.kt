@@ -1,9 +1,13 @@
 package com.neitl.phone.telecom
 
 import android.content.Intent
+import android.os.Handler
+import android.os.Looper
 import android.telecom.Call
 import android.telecom.CallAudioState
 import android.telecom.InCallService
+import android.telephony.PhoneNumberUtils
+import com.neitl.phone.data.Prefs
 import com.neitl.phone.provider.ContactsProvider
 import com.neitl.phone.ui.InCallActivity
 import java.util.concurrent.ConcurrentHashMap
@@ -11,9 +15,11 @@ import java.util.concurrent.Executors
 
 class NeitlInCallService : InCallService() {
 
+    private lateinit var prefs: Prefs
     private lateinit var notifManager: CallNotificationManager
     private lateinit var contactsProvider: ContactsProvider
     private val lookupExecutor = Executors.newSingleThreadExecutor()
+    private val mainHandler = Handler(Looper.getMainLooper())
     private val callbacks = ConcurrentHashMap<Call, Call.Callback>()
 
     @Volatile
@@ -24,6 +30,7 @@ class NeitlInCallService : InCallService() {
 
     override fun onCreate() {
         super.onCreate()
+        prefs = Prefs(this)
         notifManager = CallNotificationManager(this)
         contactsProvider = ContactsProvider(this)
         CallManager.attachService(this)
@@ -31,6 +38,42 @@ class NeitlInCallService : InCallService() {
 
     override fun onCallAdded(call: Call) {
         super.onCallAdded(call)
+        val number = call.details?.handle?.schemeSpecificPart?.trim().orEmpty()
+        @Suppress("DEPRECATION")
+        val isRinging = call.state == Call.STATE_RINGING
+        if (isRinging && prefs.isContactsOnlyCallsEnabled() && contactsProvider.hasContactsPermission()) {
+            val isEmergency = number.isNotEmpty() && try {
+                @Suppress("DEPRECATION")
+                PhoneNumberUtils.isEmergencyNumber(number)
+            } catch (_: Exception) {
+                false
+            }
+            if (!isEmergency && !lookupExecutor.isShutdown) {
+                try {
+                    lookupExecutor.execute {
+                        val knownName = if (number.isNotEmpty()) contactsProvider.lookupCallerName(number) else null
+                        mainHandler.post {
+                            if (knownName == null) {
+                                try {
+                                    call.reject(false, null)
+                                } catch (_: Exception) {
+                                }
+                            } else {
+                                lastLookedUpNumber = number
+                                resolvedCallerName = knownName
+                                acceptCallIntoUi(call, number, skipLookup = true)
+                            }
+                        }
+                    }
+                    return
+                } catch (_: Exception) {
+                }
+            }
+        }
+        acceptCallIntoUi(call, number, skipLookup = false)
+    }
+
+    private fun acceptCallIntoUi(call: Call, number: String, skipLookup: Boolean) {
         val callback = object : Call.Callback() {
             override fun onStateChanged(call: Call, state: Int) {
                 CallManager.onCallStateChanged(call)
@@ -46,8 +89,9 @@ class NeitlInCallService : InCallService() {
         call.registerCallback(callback)
         CallManager.onCallAdded(call)
 
-        val number = call.details?.handle?.schemeSpecificPart?.trim().orEmpty()
-        resolveCallerNameAsync(number)
+        if (!skipLookup) {
+            resolveCallerNameAsync(number)
+        }
         refreshNotification()
         launchInCallUi()
     }
@@ -89,6 +133,7 @@ class NeitlInCallService : InCallService() {
         callbacks.clear()
         notifManager.cancel()
         CallManager.detachService(this)
+        mainHandler.removeCallbacksAndMessages(null)
         lookupExecutor.shutdownNow()
         super.onDestroy()
     }
