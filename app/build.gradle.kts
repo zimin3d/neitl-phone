@@ -31,8 +31,9 @@ android {
         applicationId = "com.neitl.phone"
         minSdk = 26
         targetSdk = 34
-        versionCode = (System.getenv("VERSION_CODE")?.toIntOrNull()) ?: 4
-        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.1.0"
+        val minVersionCode = 5
+        versionCode = maxOf(System.getenv("VERSION_CODE")?.toIntOrNull() ?: minVersionCode, minVersionCode)
+        versionName = System.getenv("VERSION_NAME")?.takeIf { it.isNotBlank() } ?: "1.2.0"
     }
 
     signingConfigs {
