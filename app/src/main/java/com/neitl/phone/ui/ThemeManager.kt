@@ -288,6 +288,10 @@ object ThemeManager {
         }
     }
 
+    fun dialogTheme(p: ThemePalette): Int =
+        if (p.isLight) android.R.style.Theme_DeviceDefault_Light_Dialog_Alert
+        else android.R.style.Theme_DeviceDefault_Dialog_Alert
+
     fun applyTypography(root: View?, fontScale: Float, bold: Boolean) {
         if (root == null) return
         val scale = fontScale.coerceIn(0.85f, 1.6f)

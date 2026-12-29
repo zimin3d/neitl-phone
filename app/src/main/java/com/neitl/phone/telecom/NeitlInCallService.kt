@@ -53,6 +53,9 @@ class NeitlInCallService : InCallService() {
                     lookupExecutor.execute {
                         val knownName = if (number.isNotEmpty()) contactsProvider.lookupCallerName(number) else null
                         mainHandler.post {
+                            @Suppress("DEPRECATION")
+                            val stillActive = call in calls && call.state != Call.STATE_DISCONNECTED
+                            if (!stillActive) return@post
                             if (knownName == null) {
                                 try {
                                     call.reject(false, null)

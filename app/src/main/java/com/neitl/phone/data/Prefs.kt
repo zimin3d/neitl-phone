@@ -4,6 +4,11 @@ import android.content.Context
 import android.content.Intent
 import android.content.SharedPreferences
 import com.neitl.phone.ui.ThemeId
+import java.security.MessageDigest
+import java.security.SecureRandom
+import java.util.Base64
+import javax.crypto.SecretKeyFactory
+import javax.crypto.spec.PBEKeySpec
 
 class Prefs(context: Context) {
 
@@ -73,6 +78,50 @@ class Prefs(context: Context) {
         sp.edit().putBoolean(KEY_CONTACTS_ONLY_CALLS, enabled).apply()
     }
 
+    fun hasFilterPin(): Boolean = !sp.getString(KEY_FILTER_PIN_HASH, null).isNullOrEmpty()
+
+    fun setFilterPin(pin: String) {
+        val clean = pin.trim()
+        if (clean.isEmpty()) {
+            clearFilterPin()
+            return
+        }
+        val salt = ByteArray(16).also { SecureRandom().nextBytes(it) }
+        val derived = pbkdf2(clean, salt)
+        val enc = Base64.getEncoder()
+        val stored = "v2:${enc.encodeToString(salt)}:${enc.encodeToString(derived)}"
+        sp.edit().putString(KEY_FILTER_PIN_HASH, stored).apply()
+    }
+
+    fun clearFilterPin() {
+        sp.edit().remove(KEY_FILTER_PIN_HASH).apply()
+    }
+
+    fun verifyFilterPin(candidate: String): Boolean {
+        val stored = sp.getString(KEY_FILTER_PIN_HASH, null) ?: return false
+        if (!stored.startsWith("v2:")) return false
+        val parts = stored.split(":")
+        if (parts.size != 3) return false
+        return try {
+            val dec = Base64.getDecoder()
+            val salt = dec.decode(parts[1])
+            val expected = dec.decode(parts[2])
+            val actual = pbkdf2(candidate.trim(), salt)
+            MessageDigest.isEqual(expected, actual)
+        } catch (_: Exception) {
+            false
+        }
+    }
+
+    private fun pbkdf2(secret: String, salt: ByteArray): ByteArray {
+        val spec = PBEKeySpec(secret.toCharArray(), salt, 65_536, 256)
+        return try {
+            SecretKeyFactory.getInstance("PBKDF2WithHmacSHA256").generateSecret(spec).encoded
+        } finally {
+            spec.clearPassword()
+        }
+    }
+
     companion object {
         const val EXTRA_FONT_SCALE = "com.neitl.EXTRA_FONT_SCALE"
         const val EXTRA_BOLD_TEXT = "com.neitl.EXTRA_BOLD_TEXT"
@@ -82,5 +131,6 @@ class Prefs(context: Context) {
         private const val KEY_FONT_SCALE = "font_scale"
         private const val KEY_BOLD_TEXT = "bold_text"
         private const val KEY_CONTACTS_ONLY_CALLS = "contacts_only_calls"
+        private const val KEY_FILTER_PIN_HASH = "contacts_filter_pin_hash"
     }
 }

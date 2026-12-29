@@ -24,6 +24,7 @@ import android.view.Gravity
 import android.view.HapticFeedbackConstants
 import android.view.View
 import android.view.ViewGroup
+import android.view.WindowManager
 import android.widget.EditText
 import android.widget.LinearLayout
 import android.widget.ScrollView
@@ -341,38 +342,135 @@ class DialerActivity : Activity() {
 
     private fun toggleContactsOnlyCalls() {
         val currentlyOn = prefs.isContactsOnlyCallsEnabled()
-        val msg = if (currentlyOn) {
-            "Отключить фильтр «Только контакты»?\n\nТелефон снова будет принимать входящие звонки со всех номеров."
-        } else {
-            "Включить режим «Звонки только от контактов»?\n\nВсе входящие с незнакомых и скрытых номеров будут автоматически сбрасываться. Экстренные номера (112) всегда разрешены."
+        if (currentlyOn) {
+            if (prefs.hasFilterPin()) {
+                val pinInput = EditText(this).apply {
+                    hint = "Введите PIN фильтра"
+                    inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+                    typeface = Typeface.MONOSPACE
+                    setSingleLine(true)
+                    setPadding(dp(20), dp(12), dp(20), dp(12))
+                }
+                val dlg = AlertDialog.Builder(this, ThemeManager.dialogTheme(theme))
+                    .setTitle("Отключить «Только контакты»")
+                    .setMessage("Для отключения фильтра введите установленный PIN:")
+                    .setView(pinInput)
+                    .setPositiveButton("Отключить", null)
+                    .setNegativeButton("Отмена", null)
+                    .create()
+                dlg.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                dlg.setOnShowListener {
+                    val btn = dlg.getButton(AlertDialog.BUTTON_POSITIVE)
+                    btn?.setOnClickListener {
+                        val candidate = pinInput.text?.toString().orEmpty()
+                        if (bgExecutor.isShutdown) return@setOnClickListener
+                        btn.isEnabled = false
+                        bgExecutor.execute {
+                            val ok = prefs.verifyFilterPin(candidate)
+                            mainHandler.post {
+                                if (isFinishing || isDestroyed) return@post
+                                dlg.dismiss()
+                                if (ok) {
+                                    prefs.setContactsOnlyCallsEnabled(false)
+                                    prefs.clearFilterPin()
+                                    updateContactsOnlyButton()
+                                    Toast.makeText(this, "Фильтр отключён: принимаются все звонки", Toast.LENGTH_SHORT).show()
+                                } else {
+                                    Toast.makeText(this, "Неверный PIN", Toast.LENGTH_SHORT).show()
+                                }
+                            }
+                        }
+                    }
+                }
+                dlg.show()
+            } else {
+                AlertDialog.Builder(this, ThemeManager.dialogTheme(theme))
+                    .setTitle("Фильтр входящих звонков")
+                    .setMessage("Отключить фильтр «Только контакты»?\n\nТелефон снова будет принимать входящие звонки со всех номеров.")
+                    .setPositiveButton("Отключить") { _, _ ->
+                        prefs.setContactsOnlyCallsEnabled(false)
+                        updateContactsOnlyButton()
+                        Toast.makeText(this, "Фильтр отключён: принимаются все звонки", Toast.LENGTH_SHORT).show()
+                    }
+                    .setNegativeButton("Отмена", null)
+                    .show()
+            }
+            return
         }
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
-            .setTitle("Фильтр входящих звонков")
-            .setMessage(msg)
-            .setPositiveButton(if (currentlyOn) "Отключить" else "Включить") { _, _ ->
-                val next = !currentlyOn
-                if (next && !contactsProvider.hasContactsPermission()) {
+
+        val box = LinearLayout(this).apply {
+            orientation = LinearLayout.VERTICAL
+            setPadding(dp(20), dp(10), dp(20), dp(4))
+        }
+        val desc = TextView(this).apply {
+            typeface = Typeface.MONOSPACE
+            textSize = 12f
+            text = "Все входящие с незнакомых и скрытых номеров будут сбрасываться. Экстренные номера (112) всегда разрешены.\n\nМожно задать PIN (мин. 4 цифры), чтобы ребёнок не смог отключить фильтр:"
+            setPadding(0, 0, 0, dp(8))
+        }
+        val pinInput = EditText(this).apply {
+            hint = "PIN (необязательно, мин. 4 цифры)"
+            inputType = InputType.TYPE_CLASS_NUMBER or InputType.TYPE_NUMBER_VARIATION_PASSWORD
+            typeface = Typeface.MONOSPACE
+            setSingleLine(true)
+        }
+        box.addView(desc)
+        box.addView(pinInput)
+
+        val dlg = AlertDialog.Builder(this, ThemeManager.dialogTheme(theme))
+            .setTitle("Включить «Только контакты»")
+            .setView(box)
+            .setPositiveButton("Включить", null)
+            .setNegativeButton("Отмена", null)
+            .create()
+        dlg.window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        dlg.setOnShowListener {
+            val btn = dlg.getButton(AlertDialog.BUTTON_POSITIVE)
+            btn?.setOnClickListener {
+                val pin = pinInput.text?.toString()?.trim().orEmpty()
+                if (pin.isNotEmpty() && pin.length < 4) {
+                    Toast.makeText(this, "PIN должен содержать минимум 4 цифры", Toast.LENGTH_SHORT).show()
+                    return@setOnClickListener
+                }
+                if (!contactsProvider.hasContactsPermission()) {
                     ActivityCompat.requestPermissions(
                         this,
                         arrayOf(Manifest.permission.READ_CONTACTS, Manifest.permission.WRITE_CONTACTS),
                         REQ_CONTACTS
                     )
                 }
-                prefs.setContactsOnlyCallsEnabled(next)
-                updateContactsOnlyButton()
-                val toastText = if (next) {
-                    if (isDefaultPhoneApp()) {
+                btn.isEnabled = false
+                if (pin.isEmpty()) {
+                    prefs.clearFilterPin()
+                    prefs.setContactsOnlyCallsEnabled(true)
+                    dlg.dismiss()
+                    updateContactsOnlyButton()
+                    val toastText = if (isDefaultPhoneApp()) {
                         "Фильтр включён: звонки только от контактов"
                     } else {
                         "Фильтр включён (сделайте NEITL Телефоном по умолчанию)"
                     }
-                } else {
-                    "Фильтр отключён: принимаются все звонки"
+                    Toast.makeText(this, toastText, Toast.LENGTH_LONG).show()
+                } else if (!bgExecutor.isShutdown) {
+                    bgExecutor.execute {
+                        prefs.setFilterPin(pin)
+                        prefs.setContactsOnlyCallsEnabled(true)
+                        mainHandler.post {
+                            if (isFinishing || isDestroyed) return@post
+                            dlg.dismiss()
+                            updateContactsOnlyButton()
+                            val toastText = if (isDefaultPhoneApp()) {
+                                "Фильтр с PIN включён: звонки только от контактов"
+                            } else {
+                                "Фильтр с PIN включён (сделайте NEITL Телефоном по умолчанию)"
+                            }
+                            Toast.makeText(this, toastText, Toast.LENGTH_LONG).show()
+                        }
+                    }
                 }
-                Toast.makeText(this, toastText, Toast.LENGTH_LONG).show()
             }
-            .setNegativeButton("Отмена", null)
-            .show()
+        }
+        dlg.show()
     }
 
     private fun showThemePicker() {
@@ -382,7 +480,7 @@ class DialerActivity : Activity() {
             if (t == current) "● ${t.label}" else "  ${t.label}"
         }.toTypedArray()
 
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(this, ThemeManager.dialogTheme(theme))
             .setTitle("Тема NEITL Phone")
             .setItems(labels) { _, which ->
                 val chosen = themes[which]
@@ -877,8 +975,9 @@ class DialerActivity : Activity() {
             orientation = LinearLayout.HORIZONTAL
             gravity = Gravity.CENTER_VERTICAL
             background = inputBg()
-            setPadding(dp(10), 0, dp(4), 0)
-            layoutParams = LinearLayout.LayoutParams(0, dp(44), 1f)
+            minimumHeight = dp(44)
+            setPadding(dp(10), dp(2), dp(4), dp(2))
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
         }
         val prompt = TextView(this).apply {
             typeface = Typeface.MONOSPACE
@@ -895,7 +994,8 @@ class DialerActivity : Activity() {
             setHintTextColor(theme.textMuted)
             maxLines = 1
             inputType = InputType.TYPE_CLASS_TEXT or InputType.TYPE_TEXT_FLAG_NO_SUGGESTIONS
-            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.MATCH_PARENT, 1f)
+            minimumHeight = dp(40)
+            layoutParams = LinearLayout.LayoutParams(0, LinearLayout.LayoutParams.WRAP_CONTENT, 1f)
             addTextChangedListener(object : TextWatcher {
                 override fun beforeTextChanged(s: CharSequence?, start: Int, count: Int, after: Int) = Unit
                 override fun onTextChanged(s: CharSequence?, start: Int, before: Int, count: Int) = Unit
@@ -943,7 +1043,7 @@ class DialerActivity : Activity() {
             setTextColor(theme.accent)
             layoutParams = LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.WRAP_CONTENT,
-                dp(44)
+                LinearLayout.LayoutParams.WRAP_CONTENT
             ).apply {
                 marginStart = dp(6)
             }
@@ -1198,7 +1298,7 @@ class DialerActivity : Activity() {
             starLabel,
             "Удалить контакт"
         )
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(this, ThemeManager.dialogTheme(theme))
             .setTitle("${contact.name} (${PhoneUtils.formatNumber(contact.normalizedNumber)})")
             .setItems(options) { _, which ->
                 when (which) {
@@ -1223,7 +1323,7 @@ class DialerActivity : Activity() {
             "Сохранить в контакты",
             "Копировать номер"
         )
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(this, ThemeManager.dialogTheme(theme))
             .setTitle(display)
             .setItems(options) { _, which ->
                 when (which) {
@@ -1331,7 +1431,7 @@ class DialerActivity : Activity() {
         container.addView(nameInput)
         container.addView(phoneInput)
 
-        AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+        AlertDialog.Builder(this, ThemeManager.dialogTheme(theme))
             .setTitle(title)
             .setView(container)
             .setPositiveButton(positiveLabel) { _, _ ->
@@ -1367,7 +1467,7 @@ class DialerActivity : Activity() {
 
     private fun confirmDeleteContact(contact: ContactEntry) {
         ensureWriteContactsPermission {
-            AlertDialog.Builder(this, android.R.style.Theme_DeviceDefault_Dialog_Alert)
+            AlertDialog.Builder(this, ThemeManager.dialogTheme(theme))
                 .setTitle("Удалить контакт?")
                 .setMessage("${contact.name} (${PhoneUtils.formatNumber(contact.normalizedNumber)})")
                 .setPositiveButton("Удалить") { _, _ ->
